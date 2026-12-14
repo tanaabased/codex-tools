@@ -158,6 +158,155 @@ describe('cloud skills', () => {
     assert.ok(!(await read('SKILL.md')).includes('packaged'));
   });
 
+  it('renders complete tokens once and verifies rendered instructions and bundled commands', async () => {
+    const shared = [
+      '{{ item.name }}',
+      '${item.name}',
+      '${{ item.name }}',
+      '@item.name@',
+      '<%= item.name %>',
+      '[% item.name %]',
+      '{item.name}',
+      '#{item.name}',
+      '%item.name%',
+      '[[ item.name ]]',
+      '{{\titem.name\t}}',
+      'DOCS_URL',
+      '{{ missing }}',
+      '{% fill @item.name@ %}',
+      '{% endif %}',
+    ].join('\n');
+    const copied = '${{ item.name }} {{ item.name }} {item.name} @item.name@\n';
+    await file('shared/guide.md', shared);
+    await file('shared/copied.md', copied);
+    await file('data.json', '{"word":"hello"}');
+    await file('data.yml', 'word: world');
+    await file(skill + '/SKILL.md', body + '\nversion: {{ ver }}');
+    await file(skill + '/scripts/run.js', 'console.log("@version@");');
+    await symlink('../../shared/guide.md', path.join(root, skill, 'guide.md'));
+    await file(
+      config,
+      `export default {
+      copy: ['shared/copied.md'],
+      entrypoints: 'scripts/run.js',
+      render: {
+        'guide.md': { values: {
+          'item.name': async ({root, skillRoot, package: pkg, readJson, readYaml}) => {
+            if (skillRoot !== root + '/skills/make') throw Error('wrong skill root');
+            const json = await readJson('data.json');
+            const yaml = await readYaml('data.yml');
+            return pkg.name + ' ' + json.word + ' ' + yaml.word + ' {{ missing }}';
+          },
+          missing: '{{ introduced }}',
+          introduced: 'must not appear',
+          endif: 'must not appear',
+        }},
+        'shared/copied.md': { delimiters: ['{{ }}', '{ }'], values: {'item.name': 'copied'} },
+        'SKILL.md': { values: { ver: ({version}) => version } },
+        'scripts/run.js': { values: { version: ({version}) => version } },
+      },
+    };`,
+    );
+    track();
+    const selected = await project();
+    await packageCloudSkills(selected, process.env);
+    const read = (relative: string) => readFile(path.join(root, skill, relative), 'utf8');
+    const guide = await read('guide.md');
+    assert.deepEqual(guide.split('\n'), [
+      ...Array<string>(11).fill('cloud-test hello world {{ missing }}'),
+      'DOCS_URL',
+      '{{ introduced }}',
+      '{% fill @item.name@ %}',
+      '{% endif %}',
+    ]);
+    assert.equal(await read('shared/copied.md'), '${{ item.name }} copied copied @item.name@\n');
+    assert.equal(await readFile(path.join(root, 'shared/guide.md'), 'utf8'), shared);
+    assert.equal(await readFile(path.join(root, 'shared/copied.md'), 'utf8'), copied);
+    assert.match(await read('SKILL.md'), /Packaged Command Execution/);
+    assert.match(await read('SKILL.md'), /version: 1\.0\.0/);
+    assert.equal(
+      execFileSync('bun', [path.join(root, skill, 'scripts/run.js')], { encoding: 'utf8' }).trim(),
+      '1.0.0',
+    );
+    const artifact = path.join(root, 'extracted');
+    await cp(path.join(root, 'skills'), path.join(artifact, 'skills'), { recursive: true });
+    const verify = () => checkCloudSkill(selected, selected.skills[0]!, artifact);
+    await verify();
+    await file('extracted/' + skill + '/guide.md', 'altered');
+    await assert.rejects(verify(), /guide\.md: .*differs from rendered-files\.json/);
+    await file('extracted/' + skill + '/guide.md', guide);
+    await file('extracted/' + skill + '/rendered-files.json', '[]');
+    await assert.rejects(verify(), /render inventory differs from configured targets/);
+  });
+
+  it('describes exact and development Git versions and identifies unavailable tag history', async () => {
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+    const commit = (message: string) =>
+      git(
+        '-c',
+        'user.name=Cloud Test',
+        '-c',
+        'user.email=test@example.invalid',
+        'commit',
+        '--no-gpg-sign',
+        '--allow-empty',
+        '-qm',
+        message,
+      );
+    for (const name of ['untagged', 'tagged', 'development']) {
+      await file(skill + '/' + name + '.md', '{{ version }}');
+      await file(
+        skill + '/' + name + '.mjs',
+        `export default { render: {
+        '${name}.md': { values: { version: ({git}) => git.describe() } },
+      } };`,
+      );
+    }
+    track();
+    commit('initial');
+    await assert.rejects(pack(skill + '/untagged.mjs'), /untagged\.md.*version.*reachable Git tag/);
+    git('tag', 'v1.0.0');
+    await pack(skill + '/tagged.mjs');
+    assert.equal(await readFile(path.join(root, skill, 'tagged.md'), 'utf8'), 'v1.0.0');
+    await rm(path.join(root, skill, 'rendered-files.json'));
+    commit('development');
+    await pack(skill + '/development.mjs');
+    assert.match(
+      await readFile(path.join(root, skill, 'development.md'), 'utf8'),
+      /^v1\.0\.0-1-g[\da-f]{7,}$/,
+    );
+  });
+
+  it('reports invalid render targets, delimiter options and callback results by file', async () => {
+    await file(skill + '/local.md', '{{ version }}');
+    const invalid = [
+      ['../outside.md', "{values: {version: '1'}}", /outside\.md: render target must be .*inside/],
+      ['absent.md', "{values: {version: '1'}}", /absent\.md: render target must be a regular/],
+      ['local.md', "{delimiters: ['< >'], values: {}}", /local\.md: unsupported render delimiter/],
+      [
+        'local.md',
+        '{delimiters: [], values: {}}',
+        /local\.md: render delimiters must be a nonempty/,
+      ],
+      [
+        'local.md',
+        '{values: {version: async () => 1}}',
+        /local\.md: could not resolve render value version\. Expected a string/,
+      ],
+      [
+        'local.md',
+        "{values: {version: ({readJson}) => readJson('../data.json')}}",
+        /local\.md: could not resolve render value version\. Expected a repository-relative/,
+      ],
+    ] as const;
+    for (const [index, [target, settings, error]] of invalid.entries()) {
+      const name = skill + '/invalid-' + index + '.mjs';
+      await file(name, `export default { render: { '${target}': ${settings} } };`);
+      await assert.rejects(pack(name), error);
+    }
+    assert.equal(await readFile(path.join(root, skill, 'local.md'), 'utf8'), '{{ version }}');
+  });
+
   it('rejects required unmaterialized, escaping and untracked links', async () => {
     await symlink('../../shared.js', path.join(root, skill, 'helper'));
     await settings({ symlinks: false });

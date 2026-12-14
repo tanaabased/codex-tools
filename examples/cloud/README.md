@@ -54,6 +54,34 @@ codex-tools cloud verify --package "$root/package" >"$root/log" 2>&1 || status=$
 test "$status" -ne 0
 grep -F 'skills/changes/agents/openai.yaml → ./assets/icon.png' "$root/log"
 
+# should render a shared guide and copied file and verify their extracted output
+source environment.sh
+cat > skills/writer/build.config.js <<'CONFIG'
+export default {
+  copy: 'refs/**',
+  render: {
+    'refs/guide.md': { delimiters: ['{{ }}'], values: { version: ({ version }) => version } },
+    'refs/example.md': { values: { version: ({ version }) => version } },
+  },
+}
+CONFIG
+echo 'release {{ version }}, workflow ${{ version }}' >> refs/guide.md
+echo 'release @version@' >> refs/example.md
+git add refs skills/writer/build.config.js
+codex-tools cloud package
+npm pack --silent --pack-destination "$root"
+tar -xzf "$root/fictional-cloud-skills-1.2.3.tgz" -C "$root"
+grep -Fx 'release 1.2.3, workflow ${{ version }}' "$root/package/skills/writer/refs/guide.md"
+grep -Fx 'release 1.2.3' "$root/package/skills/writer/refs/example.md"
+grep -Fx 'release {{ version }}, workflow ${{ version }}' refs/guide.md
+grep -Fx 'release @version@' "$root/package/skills/changes/refs/example.md"
+codex-tools cloud verify --package "$root/package"
+echo altered >> "$root/package/skills/writer/refs/example.md"
+status=0
+codex-tools cloud verify --package "$root/package" >"$root/log" 2>&1 || status=$?
+test "$status" -ne 0
+grep -F 'skills/writer/refs/example.md: byte length or SHA-256 differs from rendered-files.json' "$root/log"
+
 # should accept the probed reader formats and follow Markdown links through compound names
 source environment.sh
 cd skills/notes

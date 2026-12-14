@@ -146,11 +146,60 @@ export default { entrypoints: 'scripts/*.js', copy: ['references/**', '!referenc
 Globs select tracked files, including dotfiles. `!` exclusions win. An empty build config
 (`export default {}`) materializes tracked relative symlinks without bundling commands.
 
+Set `render` in a skill’s `build.config.js` to fill named placeholders in selected UTF-8 files.
+Use paths relative to the skill. Packaging materializes symlinks, fills in copies, bundles commands,
+and inserts execution guidance before rendering. It then records the final bytes and validates the skill.
+
+```js
+// skills/writer/build.config.js
+export default {
+  render: {
+    'guides/authoring.md': {
+      delimiters: ['{{ }}', '@ @'],
+      values: {
+        guide_version: ({ version }) => version,
+        package_name: ({ package: pkg }) => pkg.name,
+        publisher: 'tanaab',
+      },
+    },
+    'guides/development.md': {
+      values: { dev_version: ({ git }) => git.describe() },
+    },
+  },
+};
+```
+
+When `delimiters` is omitted, the file uses all ten styles.
+`{{ name }}`, `${name}`, `${{ name }}`, `@name@`, `<%= name %>`, `[% name %]`, `{name}`,
+`#{name}`, `%name%`, and `[[ name ]]` allow spaces or tabs immediately around the name.
+Names use letters, digits, underscores and optional dotted segments. Each segment starts with a
+letter or underscore. To protect GitHub Actions expressions such as `${{ guide_version }}`,
+choose a list that omits `${{ }}`. Unmapped placeholders, `{% … %}` directives, and
+placeholders introduced by a replacement survive the pass.
+
+Use a string or a synchronous or asynchronous function that returns a string. A function runs once
+per file and key when a selected placeholder uses that key. It receives these inputs.
+
+| Input                              | Value                                                                                                                                |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `root`, `skillRoot`                | Absolute checkout and skill directories.                                                                                             |
+| `package`, `version`               | Parsed root `package.json` and its version string.                                                                                   |
+| `readJson(file)`, `readYaml(file)` | Read and parse a repository-relative file asynchronously.                                                                            |
+| `git.describe()`                   | The exact tag at `HEAD`, or a Git description such as `v1.2.3-4-gabc1234` with the reachable tag, commit count and abbreviated hash. |
+
+A missing or invalid target, unsupported delimiter, thrown callback, or non-string result stops the
+build. Value errors name the file and key. If Git cannot find a reachable tag, make the tag and its
+history available or use the root package version. Build configs and inventory files are reserved.
+
 ### `codex-tools cloud verify`
 
 Check the selected skills against the source checkout after extracting the release. Verification
 is read-only and also checks skills without commands. Run it from the source checkout or pass that
 checkout’s config path.
+
+For skills using `render`, verification checks the configured files against the checksums saved
+at packaging time in `rendered-files.json`. Include this file in the release. Verification
+does not rerun replacement functions.
 
 #### Options
 
