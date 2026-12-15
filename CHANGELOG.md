@@ -1,5 +1,8 @@
 ## {{ UNRELEASED_VERSION }} - [{{ UNRELEASED_DATE }}]({{ UNRELEASED_LINK }})
 
+- Added `render` to `build.config.js` so `cloud package` can replace placeholders in selected skill files with fixed or computed values. [#51](https://github.com/tanaabased/codex-tools/issues/51) [#52](https://github.com/tanaabased/codex-tools/pull/52)
+- Updated `cloud verify` to check rendered files against `rendered-files.json` without rerunning value functions. [#51](https://github.com/tanaabased/codex-tools/issues/51) [#52](https://github.com/tanaabased/codex-tools/pull/52)
+
 ## v1.1.0 - [November 21, 2026](https://github.com/tanaabased/codex-tools/releases/tag/v1.1.0)
 
 ### New features
