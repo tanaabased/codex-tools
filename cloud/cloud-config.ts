@@ -21,7 +21,7 @@ export interface RenderContext {
   version: string;
   readJson: (file: string) => Promise<unknown>;
   readYaml: (file: string) => Promise<unknown>;
-  git: { describe: () => string };
+  getGitVersion: () => string;
 }
 
 export interface CloudSkill {

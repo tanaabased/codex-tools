@@ -29,19 +29,15 @@ export async function renderSkill(project: CloudProject, skill: CloudSkill, dire
     async readYaml(file) {
       return parse(await repositoryText(project.root, file));
     },
-    git: {
-      describe() {
-        try {
-          return git(project.root, 'describe', '--tags', 'HEAD').trimEnd();
-        } catch (error) {
-          throw new Error(
-            'Could not describe HEAD. Make a reachable Git tag and its history available.',
-            {
-              cause: error,
-            },
-          );
-        }
-      },
+    getGitVersion() {
+      try {
+        return git(project.root, 'describe', '--tags', 'HEAD').trimEnd();
+      } catch (error) {
+        throw new Error(
+          'Could not describe HEAD. Make a reachable Git tag and its history available.',
+          { cause: error },
+        );
+      }
     },
   };
   for (const [file, { styles, values }] of skill.render) {

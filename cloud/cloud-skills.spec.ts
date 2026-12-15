@@ -258,7 +258,7 @@ describe('cloud skills', () => {
       await file(
         skill + '/' + name + '.mjs',
         `export default { render: {
-        '${name}.md': { values: { version: ({git}) => git.describe() } },
+        '${name}.md': { values: { version: ({getGitVersion}) => getGitVersion() } },
       } };`,
       );
     }
