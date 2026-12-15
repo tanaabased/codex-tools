@@ -1,9 +1,12 @@
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { lstatSync } from 'node:fs';
 import path from 'node:path';
+
 import { parse } from 'yaml';
+
+import type { CloudProject, CloudSkill, RenderContext } from './cloud-config.ts';
+import { git } from './cloud-config.ts';
 import inside from '../utils/inside.ts';
-import { git, type CloudProject, type CloudSkill, type RenderContext } from './cloud-config.ts';
 import { placeholders } from './placeholders.ts';
 
 async function repositoryText(root: string, file: string): Promise<string> {

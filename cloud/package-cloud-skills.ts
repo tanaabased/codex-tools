@@ -38,6 +38,32 @@ function runtimeBuiltin(name: string) {
   return isBuiltin(name) || name === 'bun' || name.startsWith('bun:');
 }
 
+// scan checks syntax, while scanImports also catches require calls omitted by scan.
+function checkCommand(file: string, bytes: Buffer, cwd: string, env: NodeJS.ProcessEnv) {
+  const script = `
+    const js = new Bun.Transpiler({ loader: "js" });
+    const source = await Bun.stdin.text();
+    try {
+      js.scan(source);
+      console.log(JSON.stringify({ imports: js.scanImports(source) }));
+    } catch (error) {
+      console.log(JSON.stringify({ error: error.message }));
+    }
+  `;
+  const result: { imports: { path: string }[] } | { error: string } = JSON.parse(
+    execFileSync('bun', ['--no-install', '-e', script], {
+      cwd,
+      env,
+      input: bytes.toString('utf8').replace(/^#![^\n]*\n/, ''),
+      encoding: 'utf8',
+    }),
+  );
+  if ('error' in result) throw new Error(file + ': invalid command syntax: ' + result.error);
+  for (const dep of result.imports)
+    if (!runtimeBuiltin(dep.path))
+      throw new Error(file + ': bundle has an external dependency: ' + dep.path);
+}
+
 async function bundle(
   project: CloudProject,
   skill: CloudSkill,
@@ -95,26 +121,8 @@ async function bundle(
       const relative = path.join(path.dirname(entry), name);
       const record = runtimeFileRecord(skill.dir, relative, bytes);
       if (relative === entry) {
-        // bun's output metafile can omit surviving imports. scan the emitted command itself.
-        const imports: { path: string }[] = JSON.parse(
-          execFileSync(
-            'bun',
-            [
-              '--no-install',
-              '-p',
-              'JSON.stringify(new Bun.Transpiler({loader:"js"}).scanImports(await Bun.stdin.text()))',
-            ],
-            {
-              cwd: scratch,
-              env,
-              input: bytes.toString('utf8').replace(/^#![^\n]*\n/, ''),
-              encoding: 'utf8',
-            },
-          ),
-        );
-        for (const dep of imports)
-          if (!runtimeBuiltin(dep.path))
-            throw new Error(entry + ': bundle has an external dependency: ' + dep.path);
+        // bun's output metafile can omit surviving imports.
+        checkCommand(entry, bytes, scratch, env);
         command = record;
       } else resources.push(record);
       outputs.push({ path: relative, bytes, asset: relative !== entry });
@@ -276,6 +284,10 @@ export async function packageCloudSkills(project: CloudProject, env: NodeJS.Proc
     const records = new Map<string, FileRecord>();
     if (plan.skill.render.size) {
       const rendered = await renderSkill(project, plan.skill, plan.directory);
+      for (const { path: entry } of plan.commands) {
+        const bytes = rendered.get(entry);
+        if (bytes) checkCommand(path.join(plan.skill.dir, entry), bytes, plan.directory, env);
+      }
       for (const [file, bytes] of rendered) {
         await outputFile(plan.directory, { path: file, bytes }, true);
         records.set(file, fileRecord(file, bytes));

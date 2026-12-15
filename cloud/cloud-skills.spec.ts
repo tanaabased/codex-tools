@@ -158,7 +158,7 @@ describe('cloud skills', () => {
     assert.ok(!(await read('SKILL.md')).includes('packaged'));
   });
 
-  it('renders complete tokens once and verifies rendered instructions and bundled commands', async () => {
+  it('should render complete tokens once and verify rendered instructions and bundled commands', async () => {
     const shared = [
       '{{ item.name }}',
       '${item.name}',
@@ -239,7 +239,38 @@ describe('cloud skills', () => {
     await assert.rejects(verify(), /render inventory differs from configured targets/);
   });
 
-  it('describes exact and development Git versions and identifies unavailable tag history', async () => {
+  for (const [reason, label, error] of [
+    ['a multiline string literal', 'first\nsecond', /scripts\/run\.js: .*syntax.*unterminated/i],
+    [
+      'an invalid break',
+      'first"); break; console.log("second',
+      /scripts\/run\.js: .*syntax.*break/i,
+    ],
+    [
+      'an external import',
+      'first"); import "outside"; console.log("second',
+      /scripts\/run\.js: .*external dependency: outside/,
+    ],
+    [
+      'an external require',
+      'first"); require("outside"); console.log("second',
+      /scripts\/run\.js: .*external dependency: outside/,
+    ],
+  ] as const) {
+    it('should reject a rendered command with ' + reason + ' before writing it', async () => {
+      const entry = 'scripts/run.js';
+      await file(skill + '/' + entry, 'console.log("@label@");');
+      await settings({ entrypoints: entry, render: { [entry]: { values: { label } } } });
+      track();
+
+      await assert.rejects(pack(), error);
+      assert.match(await readFile(path.join(root, skill, entry), 'utf8'), /@label@/);
+      for (const name of ['rendered-files.json', 'runtime-files.json'])
+        await assert.rejects(lstat(path.join(root, skill, name)), { code: 'ENOENT' });
+    });
+  }
+
+  it('should describe exact and development Git versions and identify unavailable tag history', async () => {
     const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
     const commit = (message: string) =>
       git(
@@ -277,7 +308,7 @@ describe('cloud skills', () => {
     );
   });
 
-  it('reports invalid render targets, delimiter options and callback results by file', async () => {
+  it('should report invalid render targets, delimiter options and callback results by file', async () => {
     await file(skill + '/local.md', '{{ version }}');
     const invalid = [
       ['../outside.md', "{values: {version: '1'}}", /outside\.md: render target must be .*inside/],
