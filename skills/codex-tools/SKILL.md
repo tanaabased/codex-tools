@@ -60,6 +60,7 @@ Use the chosen workflow's result to report the outcome. For Cloud work, identify
 
 - [Runtime selection](./references/runtime-selection.md)
 - [CLI reference](../../CLI.md)
+- [Cloud configuration](../../CONFIG.md)
 - [Public API](../../API.md)
 
 ## Validation
