@@ -17,9 +17,11 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { renderInventory } from './cloud-config.ts';
 import type { CloudProject, CloudSkill } from './cloud-config.ts';
-import { checkCloudSkill, instructions, runtimeFileRecord } from './cloud-check.ts';
+import { checkCloudSkill, fileRecord, instructions, runtimeFileRecord } from './cloud-check.ts';
 import type { CommandRecord, FileRecord } from './cloud-check.ts';
+import { renderSkill } from './render-skill.ts';
 
 const template = 'templates/packaged-command-execution.md';
 interface Output {
@@ -34,6 +36,32 @@ interface BuildInput {
 
 function runtimeBuiltin(name: string) {
   return isBuiltin(name) || name === 'bun' || name.startsWith('bun:');
+}
+
+// scan checks syntax, while scanImports also catches require calls omitted by scan.
+function checkCommand(file: string, bytes: Buffer, cwd: string, env: NodeJS.ProcessEnv) {
+  const script = `
+    const js = new Bun.Transpiler({ loader: "js" });
+    const source = await Bun.stdin.text();
+    try {
+      js.scan(source);
+      console.log(JSON.stringify({ imports: js.scanImports(source) }));
+    } catch (error) {
+      console.log(JSON.stringify({ error: error.message }));
+    }
+  `;
+  const result: { imports: { path: string }[] } | { error: string } = JSON.parse(
+    execFileSync('bun', ['--no-install', '-e', script], {
+      cwd,
+      env,
+      input: bytes.toString('utf8').replace(/^#![^\n]*\n/, ''),
+      encoding: 'utf8',
+    }),
+  );
+  if ('error' in result) throw new Error(file + ': invalid command syntax: ' + result.error);
+  for (const dep of result.imports)
+    if (!runtimeBuiltin(dep.path))
+      throw new Error(file + ': bundle has an external dependency: ' + dep.path);
 }
 
 async function bundle(
@@ -93,26 +121,8 @@ async function bundle(
       const relative = path.join(path.dirname(entry), name);
       const record = runtimeFileRecord(skill.dir, relative, bytes);
       if (relative === entry) {
-        // bun's output metafile can omit surviving imports. scan the emitted command itself.
-        const imports: { path: string }[] = JSON.parse(
-          execFileSync(
-            'bun',
-            [
-              '--no-install',
-              '-p',
-              'JSON.stringify(new Bun.Transpiler({loader:"js"}).scanImports(await Bun.stdin.text()))',
-            ],
-            {
-              cwd: scratch,
-              env,
-              input: bytes.toString('utf8').replace(/^#![^\n]*\n/, ''),
-              encoding: 'utf8',
-            },
-          ),
-        );
-        for (const dep of imports)
-          if (!runtimeBuiltin(dep.path))
-            throw new Error(entry + ': bundle has an external dependency: ' + dep.path);
+        // bun's output metafile can omit surviving imports.
+        checkCommand(entry, bytes, scratch, env);
         command = record;
       } else resources.push(record);
       outputs.push({ path: relative, bytes, asset: relative !== entry });
@@ -196,17 +206,18 @@ async function prepare(project: CloudProject, skill: CloudSkill, env: NodeJS.Pro
     commands.push(built.command);
     generated.push(...built.outputs);
   }
-  if (commands.length)
-    generated.push({
-      path: 'runtime-files.json',
-      bytes: Buffer.from(
-        JSON.stringify({ version: project.version, runtime: 'bun', commands }, null, 2) + '\n',
-      ),
-    });
+  if (
+    skill.render.size &&
+    (lstatSync(path.join(directory, renderInventory), { throwIfNoEntry: false }) ||
+      [...materialized, ...copied, ...generated].some(
+        (output) => output.path.split(path.sep)[0]?.toLowerCase() === renderInventory,
+      ))
+  )
+    throw new Error(skill.dir + ': reserved render inventory path ' + renderInventory);
   const source = await readFile(path.join(directory, 'SKILL.md'), 'utf8');
   const markdown = instructions(source, skill);
   if (markdown !== source) generated.push({ path: 'SKILL.md', bytes: Buffer.from(markdown) });
-  return { skill, directory, links, materialized, copied, generated, source };
+  return { skill, directory, links, materialized, copied, generated, source, commands };
 }
 
 async function outputFile(directory: string, output: Output, overwrite: boolean) {
@@ -242,6 +253,14 @@ async function outputFile(directory: string, output: Output, overwrite: boolean)
   }
 }
 
+async function writeInventory(directory: string, path: string, value: unknown) {
+  await outputFile(
+    directory,
+    { path, bytes: Buffer.from(JSON.stringify(value, null, 2) + '\n') },
+    true,
+  );
+}
+
 export async function packageCloudSkills(project: CloudProject, env: NodeJS.ProcessEnv) {
   const selected = project.skills.filter((skill) => skill.configured);
   if (selected.some((skill) => skill.entries.length)) {
@@ -262,6 +281,31 @@ export async function packageCloudSkills(project: CloudProject, env: NodeJS.Proc
     for (const file of plan.materialized) await outputFile(plan.directory, file, false);
     for (const file of plan.copied) await outputFile(plan.directory, file, false);
     for (const file of plan.generated) await outputFile(plan.directory, file, true);
+    const records = new Map<string, FileRecord>();
+    if (plan.skill.render.size) {
+      const rendered = await renderSkill(project, plan.skill, plan.directory);
+      for (const { path: entry } of plan.commands) {
+        const bytes = rendered.get(entry);
+        if (bytes) checkCommand(path.join(plan.skill.dir, entry), bytes, plan.directory, env);
+      }
+      for (const [file, bytes] of rendered) {
+        await outputFile(plan.directory, { path: file, bytes }, true);
+        records.set(file, fileRecord(file, bytes));
+      }
+      await writeInventory(plan.directory, renderInventory, [...records.values()]);
+    }
+    if (plan.commands.length) {
+      const renderedRecord = (record: FileRecord) => records.get(record.path) ?? record;
+      const commands = plan.commands.map((command) => ({
+        ...renderedRecord(command),
+        resources: command.resources?.map(renderedRecord),
+      }));
+      await writeInventory(plan.directory, 'runtime-files.json', {
+        version: project.version,
+        runtime: 'bun',
+        commands,
+      });
+    }
     await checkCloudSkill(project, plan.skill, project.root, plan.source);
   }
   return selected.map((skill) => skill.dir);

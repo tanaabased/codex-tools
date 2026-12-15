@@ -5,8 +5,9 @@ import { readFile, readdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { Marked, Tokenizer, marked } from 'marked';
 import { parse } from 'yaml';
-import { git } from './cloud-config.ts';
+import { git, renderInventory } from './cloud-config.ts';
 import type { CloudProject, CloudSkill } from './cloud-config.ts';
+import { placeholderPattern } from './placeholders.ts';
 
 export interface FileRecord {
   path: string;
@@ -44,6 +45,10 @@ export function runtimeFileRecord(skillDir: string, relative: string, bytes: Buf
       path.join(skillDir, relative) +
         ': the Cloud reader cannot copy this command resource. Inline it or emit a reader-supported format.',
     );
+  return fileRecord(relative, bytes);
+}
+
+export function fileRecord(relative: string, bytes: Buffer): FileRecord {
   return {
     path: relative,
     bytes: bytes.length,
@@ -73,30 +78,13 @@ export function instructions(source: string, skill: CloudSkill): string {
   return parts.join(enabled ? execution : '');
 }
 
-const templateName = String.raw`[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*`;
-const templateDestination = [
-  ['\\{\\{', '\\}\\}'],
-  ['\\$\\{', '\\}'],
-  ['\\$\\{\\{', '\\}\\}'],
-  ['@', '@'],
-  ['<%=', '%>'],
-  ['\\[%', '%\\]'],
-  ['\\{', '\\}'],
-  ['#\\{', '\\}'],
-  ['%', '%'],
-  ['\\[\\[', '\\]\\]'],
-]
-  .map(([open, close]) => open + '[ \\t]*' + templateName + '[ \\t]*' + close)
-  .join('|');
-const wholeTemplateDestination = new RegExp(
-  '^(?:' + templateDestination + '|[A-Z][A-Z0-9_]*_URL)$',
-);
+const wholeTemplateDestination = new RegExp('^(?:' + placeholderPattern + '|[A-Z][A-Z0-9_]*_URL)$');
 const inlineTemplateDestination = new RegExp(
-  String.raw`\]\([ \t\n]*(` + templateDestination + String.raw`)(?=[ \t\n)])`,
+  String.raw`\]\([ \t\n]*(` + placeholderPattern + String.raw`)(?=[ \t\n)])`,
   'g',
 );
 const referenceTemplateDestination = new RegExp(
-  String.raw`\]:[ \t]*(?:\n[ \t]*)?(` + templateDestination + String.raw`)(?=[ \t\n]|$)`,
+  String.raw`\]:[ \t]*(?:\n[ \t]*)?(` + placeholderPattern + String.raw`)(?=[ \t\n]|$)`,
   'g',
 );
 
@@ -219,6 +207,28 @@ function originalInstructions(project: CloudProject, document: string): string {
   throw new Error(document + ': expected instructions from a tracked file inside the checkout.');
 }
 
+async function checkRenderedFiles(skill: CloudSkill, directory: string) {
+  if (!skill.render.size) return;
+  const inventory = path.join(directory, renderInventory);
+  if (!lstatSync(inventory, { throwIfNoEntry: false })?.isFile())
+    throw new Error(skill.dir + ': missing ' + renderInventory + ' for configured render targets.');
+  const entries: unknown = JSON.parse(await readFile(inventory, 'utf8'));
+  if (!Array.isArray(entries) || entries.length !== skill.render.size)
+    throw new Error(skill.dir + ': render inventory differs from configured targets.');
+  const remaining = new Set(skill.render.keys());
+  for (const entry of entries) {
+    if (!entry || typeof entry.path !== 'string' || !remaining.delete(entry.path))
+      throw new Error(skill.dir + ': render inventory differs from configured targets.');
+    const file = path.join(directory, entry.path);
+    const label = path.join(skill.dir, entry.path);
+    if (!lstatSync(file, { throwIfNoEntry: false })?.isFile())
+      throw new Error(label + ': missing rendered file.');
+    const actual = fileRecord(entry.path, await readFile(file));
+    if (actual.bytes !== entry.bytes || actual.sha256 !== entry.sha256)
+      throw new Error(label + ': byte length or SHA-256 differs from ' + renderInventory + '.');
+  }
+}
+
 export async function checkCloudSkill(
   project: CloudProject,
   skill: CloudSkill,
@@ -237,13 +247,16 @@ export async function checkCloudSkill(
           path.relative(directory, path.join(file.parentPath, file.name)),
       );
   await checkLinks(root, skill.dir);
-  const document = path.join(skill.dir, 'SKILL.md');
-  const original = source ?? originalInstructions(project, document);
-  if ((await readFile(path.join(root, document), 'utf8')) !== instructions(original, skill))
-    throw new Error(
-      document +
-        ': packaged instructions differ from the original input and configured execution guidance.',
-    );
+  await checkRenderedFiles(skill, directory);
+  if (!skill.render.has('SKILL.md')) {
+    const document = path.join(skill.dir, 'SKILL.md');
+    const original = source ?? originalInstructions(project, document);
+    if ((await readFile(path.join(root, document), 'utf8')) !== instructions(original, skill))
+      throw new Error(
+        document +
+          ': packaged instructions differ from the original input and configured execution guidance.',
+      );
+  }
   const inventoryPath = path.join(directory, 'runtime-files.json');
   if (!skill.entries.length) {
     if (lstatSync(inventoryPath, { throwIfNoEntry: false }))

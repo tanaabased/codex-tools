@@ -72,6 +72,7 @@ openclaw plugins install npm:@tanaab/codex-tools
 ## Usage
 
 - [CLI](./CLI.md)
+- [Cloud configuration](./CONFIG.md)
 - [Library](./API.md)
 - [Agent](./PLUGINS.md)
 

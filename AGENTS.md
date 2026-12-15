@@ -51,7 +51,7 @@
 
 ## Documentation and skills
 
-- README owns onboarding, CLI owns command reference, ADVANCED owns operational detail,
+- README owns onboarding, CLI owns command reference, CONFIG owns Cloud configuration, ADVANCED owns operational detail,
   CONTRIBUTING owns development, and public
   TypeScript docblocks own generated API.md. Regenerate it with `bun run docs:api`.
 - Keep the README opening description stable. Revise it for a change in core capabilities or ways

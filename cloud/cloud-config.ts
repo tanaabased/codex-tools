@@ -5,6 +5,24 @@ import { readFile, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Minimatch } from 'minimatch';
+import { placeholderName, placeholderStyles } from './placeholders.ts';
+
+export const renderInventory = 'rendered-files.json';
+
+export interface RenderTarget {
+  styles: Set<string>;
+  values: Map<string, string | ((context: RenderContext) => unknown)>;
+}
+
+export interface RenderContext {
+  root: string;
+  skillRoot: string;
+  package: Record<string, unknown>;
+  version: string;
+  readJson: (file: string) => Promise<unknown>;
+  readYaml: (file: string) => Promise<unknown>;
+  getGitVersion: () => string;
+}
 
 export interface CloudSkill {
   dir: string;
@@ -13,6 +31,7 @@ export interface CloudSkill {
   copies: string[];
   symlinks: boolean;
   guidance: 'on' | 'auto' | 'off';
+  render: Map<string, RenderTarget>;
 }
 
 export interface CloudProject {
@@ -20,6 +39,7 @@ export interface CloudProject {
   configPath: string;
   tracked: Set<string>;
   version: string;
+  package: Record<string, unknown>;
   skills: CloudSkill[];
 }
 
@@ -58,6 +78,54 @@ async function loadConfig(file: string): Promise<Record<string, unknown>> {
   if (!config || typeof config !== 'object' || Array.isArray(config))
     throw new Error('Expected a default-exported config object in ' + file);
   return config as Record<string, unknown>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function renderTargets(input: unknown, dir: string, configName: string) {
+  const targets = new Map<string, RenderTarget>();
+  if (input === undefined) return targets;
+  if (!isRecord(input)) throw new Error(dir + ': render expects an object keyed by filename.');
+  for (const [file, target] of Object.entries(input)) {
+    const label = path.join(dir, file);
+    const relative = path.normalize(file);
+    if (
+      !file ||
+      file.includes('\0') ||
+      path.isAbsolute(file) ||
+      !inside(dir, path.join(dir, relative)) ||
+      path.resolve(dir, relative) === path.resolve(dir)
+    )
+      throw new Error(label + ': render target must be a file inside the skill.');
+    if (
+      [renderInventory, 'runtime-files.json', configName]
+        .map((name) => name.toLowerCase())
+        .includes(relative.toLowerCase())
+    )
+      throw new Error(label + ': render target is a build config or reserved inventory.');
+    if (targets.has(relative)) throw new Error(label + ': duplicate render target.');
+    if (!isRecord(target) || !isRecord(target.values))
+      throw new Error(label + ': render expects a values object.');
+    const { delimiters = placeholderStyles } = target;
+    if (!Array.isArray(delimiters) || !delimiters.length)
+      throw new Error(label + ': render delimiters must be a nonempty list.');
+    const styles = new Set<string>();
+    for (const delimiter of delimiters) {
+      if (typeof delimiter !== 'string' || !placeholderStyles.includes(delimiter))
+        throw new Error(label + ': unsupported render delimiter ' + String(delimiter));
+      styles.add(delimiter);
+    }
+    const values = new Map<string, string | ((context: RenderContext) => unknown)>();
+    for (const [name, value] of Object.entries(target.values)) {
+      if (!placeholderName.test(name) || (typeof value !== 'string' && typeof value !== 'function'))
+        throw new Error(label + ': render value ' + name + ' must be a named string or function.');
+      values.set(name, value as string | ((context: RenderContext) => unknown));
+    }
+    targets.set(relative, { styles, values });
+  }
+  return targets;
 }
 
 export async function cloudProject(
@@ -125,7 +193,7 @@ export async function cloudProject(
         ? await loadConfig(path.join(root, standard))
         : {};
     for (const key of Object.keys(build)) {
-      if (!['entrypoints', 'copy', 'symlinks', 'guidance'].includes(key))
+      if (!['entrypoints', 'copy', 'symlinks', 'guidance', 'render'].includes(key))
         throw new Error(document + ': unknown build option ' + key);
     }
     const { symlinks = true, guidance = 'auto' } = build;
@@ -152,10 +220,12 @@ export async function cloudProject(
       copies: select(tracked, build.copy ?? [], 'copy'),
       symlinks,
       guidance,
+      render: renderTargets(build.render, dir, path.basename(repository ? standard : file)),
     });
   }
-  const { version } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
-  if (typeof version !== 'string' || !version)
+  const pkg: unknown = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
+  const version = isRecord(pkg) ? pkg.version : undefined;
+  if (!isRecord(pkg) || typeof version !== 'string' || !version)
     throw new Error('Expected a version in package.json.');
-  return { root, configPath: file, tracked, version, skills };
+  return { root, configPath: file, tracked, version, package: pkg, skills };
 }

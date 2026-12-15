@@ -98,15 +98,14 @@ codex-tools cache sync --repo-root /path/to/plugin
 
 ### `codex-tools cloud package`
 
-Prepare selected skills in place in a fresh Git checkout. This command materializes tracked
-relative symlinks, copies shared files, and bundles configured commands. Command bundling needs
-Bun on `PATH`. If packaging fails after changing files, start again from a fresh checkout.
+Prepare selected skills in place in a fresh Git checkout. Command bundling needs Bun on
+`PATH`. If packaging fails after changing files, start again from a fresh checkout.
 
 #### Options
 
-| Option or argument | Default                                               | Description                                                                                                                                         |
-| ------------------ | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `<config>`         | Discover from the current directory and its ancestors | Select a JavaScript config. Discovery prefers `build.config.js` beside a tracked `SKILL.md`, then the nearest `cloud.config.js` up to the Git root. |
+| Option or argument | Default                                                      | Description                                                                                                                                 |
+| ------------------ | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<config>`         | [Discover from the current directory](./CONFIG.md#discovery) | Select skills with [`cloud.config.js`](./CONFIG.md#cloudconfigjs) or prepare one skill with [`build.config.js`](./CONFIG.md#buildconfigjs). |
 
 #### Usage
 
@@ -115,49 +114,25 @@ codex-tools cloud package [<config>] [options]
 ```
 
 ```sh
-# prepare every skill selected by cloud.config.js.
+# prepare configured skills from the repository root.
 codex-tools cloud package
 
 # prepare one skill.
 codex-tools cloud package skills/writer/build.config.js
 ```
 
-Use `cloud.config.js` to select tracked skills from the repository. Add `build.config.js` next
-to each `SKILL.md` you want to prepare.
-
-```js
-// cloud.config.js
-export default { skills: 'skills/*/SKILL.md' };
-```
-
-```js
-// skills/writer/build.config.js
-export default { entrypoints: 'scripts/*.js', copy: ['references/**', '!references/private/**'] };
-```
-
-| Config key    | Description                                                                                                                                                                      |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `skills`      | Repository-relative globs for tracked `SKILL.md` files.                                                                                                                          |
-| `entrypoints` | Skill-relative globs for `.js` or `.mjs` commands. Imports can include TypeScript or CommonJS.                                                                                   |
-| `copy`        | Repository-relative globs for shared files. Copies fill missing paths and preserve skill-local files.                                                                            |
-| `symlinks`    | Defaults to `true`. Use `false` to reject symlinks in the skill.                                                                                                                 |
-| `guidance`    | Defaults to `'auto'`. Add `<!-- packaged-execution -->` to insert command instructions. Use `'on'` to require a command and exactly one marker, or `'off'` to remove the marker. |
-
-Globs select tracked files, including dotfiles. `!` exclusions win. An empty build config
-(`export default {}`) materializes tracked relative symlinks without bundling commands.
-
 ### `codex-tools cloud verify`
 
-Check the selected skills against the source checkout after extracting the release. Verification
-is read-only and also checks skills without commands. Run it from the source checkout or pass that
+Check the [packaged files](./CONFIG.md#packaged-files) in an extracted release against the
+source checkout. Verification is read-only. Run it from the source checkout or pass that
 checkout’s config path.
 
 #### Options
 
-| Option or argument      | Default                                                         | Description                                           |
-| ----------------------- | --------------------------------------------------------------- | ----------------------------------------------------- |
-| `<config>`              | Same discovery as [`cloud package`](#codex-tools-cloud-package) | Select the source config used to prepare the release. |
-| `--package <directory>` | Required                                                        | Point to the extracted package directory.             |
+| Option or argument      | Default                                                      | Description                                                                                                                            |
+| ----------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `<config>`              | [Discover from the current directory](./CONFIG.md#discovery) | Pass the same [`cloud.config.js`](./CONFIG.md#cloudconfigjs) or [`build.config.js`](./CONFIG.md#buildconfigjs) you used for packaging. |
+| `--package <directory>` | Required                                                     | Point to the extracted package directory.                                                                                              |
 
 #### Usage
 
@@ -172,16 +147,6 @@ mkdir -p unpacked
 tar -xzf "$tarball" -C unpacked
 codex-tools cloud verify --package ./unpacked/package
 ```
-
-Link to concrete files inside each skill, including from linked Markdown. Use one of these
-case-insensitive extensions for links and bundled command resources. `.c`, `.css`, `.csv`,
-`.h`, `.htm`, `.html`, `.js`, `.json`, `.md`, `.mjs`, `.py`, `.rst`, `.sh`, `.svg`, `.tsv`,
-`.txt`, and `.xml` are supported. For a YAML starter, link to a Markdown example such as
-`workflow.yml.md` that names the expected output file. Inline unsupported command resources
-into the bundle.
-
-In Markdown under `templates/`, a placeholder such as `{{ docs_url }}` or `DOCS_URL` can
-replace the entire link destination, including in a reference definition.
 
 ### `codex-tools doctor`
 
