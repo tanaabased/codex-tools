@@ -56,9 +56,11 @@ grep -F 'skills/changes/agents/openai.yaml → ./assets/icon.png' "$root/log"
 
 # should render a shared guide and copied file and verify their extracted output
 source environment.sh
+mv skills/writer/build.config.js skills/writer/base.config.js
 cat > skills/writer/build.config.js <<'CONFIG'
+import writer from './base.config.js';
 export default {
-  copy: 'refs/**',
+  ...writer,
   render: {
     'refs/guide.md': { delimiters: ['{{ }}'], values: { version: ({ version }) => version } },
     'refs/example.md': { values: { version: ({ version }) => version } },
