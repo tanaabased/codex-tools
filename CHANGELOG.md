@@ -1,5 +1,7 @@
 ## {{ UNRELEASED_VERSION }} - [{{ UNRELEASED_DATE }}]({{ UNRELEASED_LINK }})
 
+- Updated `cloud package` and `cloud verify` to accept Markdown links to directories within the same skill. Images and icons still require files. [#53](https://github.com/tanaabased/codex-tools/issues/53) [#54](https://github.com/tanaabased/codex-tools/pull/54)
+
 ## v1.2.0 - [December 15, 2026](https://github.com/tanaabased/codex-tools/releases/tag/v1.2.0)
 
 - Added `render` to `build.config.js` so `cloud package` can replace placeholders in selected skill files with fixed or computed values. [#51](https://github.com/tanaabased/codex-tools/issues/51) [#52](https://github.com/tanaabased/codex-tools/pull/52)
