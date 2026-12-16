@@ -380,6 +380,32 @@ describe('cloud skills', () => {
     );
   });
 
+  it('accepts directory links without following unlinked documents during package and verify', async () => {
+    await settings({});
+    await file(
+      skill + '/SKILL.md',
+      '[root](./)\n[guides](guides)\n[all](guides/)\n[start](guides/start.md)',
+    );
+    await file(
+      skill + '/guides/start.md',
+      '[more](./)\n[examples](../examples/)\n[external](https://example.com/docs/)',
+    );
+    await file(skill + '/examples/unlinked.md', '[missing](missing.md)');
+    track();
+    await pack();
+
+    const artifact = path.join(root, 'artifact');
+    await cp(path.join(root, 'skills'), path.join(artifact, 'skills'), { recursive: true });
+    const selected = await project();
+    const verify = () => checkCloudSkill(selected, selected.skills[0]!, artifact);
+    await verify();
+    await file('artifact/' + skill + '/guides/start.md', '![image](./)');
+    await assert.rejects(verify(), /concrete packaged file/);
+    await file('artifact/' + skill + '/guides/start.md', '[examples](../examples/)');
+    await rm(path.join(artifact, skill, 'examples'), { recursive: true });
+    await assert.rejects(verify(), /guides\/start\.md → \.\.\/examples\//);
+  });
+
   it('checks transitive reader links, including cycles, from the linking document', async () => {
     await settings({});
     await file(skill + '/SKILL.md', '[guide][1]\n\n[1]: refs/start.md');
@@ -391,9 +417,11 @@ describe('cloud skills', () => {
     await pack();
     for (const [link, repair] of [
       ['../../../shared.js', 'inside the skill'],
-      ['./', 'concrete packaged file'],
+      ['/guides/', 'inside the skill'],
+      ['../../', 'inside the skill'],
       ['workflow.yml', 'workflow.yml.md'],
       ['gone.md', 'concrete packaged file'],
+      ['missing/', 'concrete packaged file'],
     ] as const) {
       await file(skill + '/refs/workflow.yml', 'key: value');
       await file(skill + '/refs/start.md', '[next](' + link + ')');
