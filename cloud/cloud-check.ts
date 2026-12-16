@@ -132,7 +132,7 @@ async function checkLinks(root: string, dir: string) {
   const skill = path.join(root, dir);
   const pending = ['SKILL.md'];
   const visited = new Set<string>();
-  async function target(source: string, href: string, reader: boolean) {
+  async function target(source: string, href: string, kind: 'link' | 'image' | 'icon') {
     const fail = (repair: string) => new Error(dir + '/' + source + ' → ' + href + ': ' + repair);
     let raw: string;
     try {
@@ -140,14 +140,19 @@ async function checkLinks(root: string, dir: string) {
     } catch {
       throw fail('use a valid relative URL for this file.');
     }
-    const base = reader ? path.dirname(source) : '.';
+    const base = kind === 'icon' ? '.' : path.dirname(source);
     const absolute = path.resolve(skill, base, raw);
     if (path.isAbsolute(raw) || !inside(skill, absolute))
       throw fail('move the target inside the skill and update this link.');
     const info = lstatSync(absolute, { throwIfNoEntry: false });
-    if (!info || !info.isFile() || (await realpath(absolute)) !== absolute)
-      throw fail('link a concrete packaged file inside the skill.');
-    if (!reader) return;
+    const directory = kind === 'link' && info?.isDirectory();
+    if (!info || (!directory && !info.isFile()) || (await realpath(absolute)) !== absolute)
+      throw fail(
+        kind === 'link'
+          ? 'link a concrete packaged file or directory inside the skill.'
+          : 'link a concrete packaged file inside the skill.',
+      );
+    if (directory || kind === 'icon') return;
     const extension = path.extname(absolute).toLowerCase();
     if (!readableExtensions.has(extension))
       throw fail(
@@ -163,7 +168,7 @@ async function checkLinks(root: string, dir: string) {
     visited.add(source);
     const template = source.startsWith('templates' + path.sep);
     const markdown = template ? templateMarkdown : marked;
-    const links: string[] = [];
+    const links: { href: string; type: 'link' | 'image' }[] = [];
     markdown.walkTokens(
       markdown.lexer(await readFile(path.join(skill, source), 'utf8')),
       (token) => {
@@ -173,10 +178,10 @@ async function checkLinks(root: string, dir: string) {
           !(template && wholeTemplateDestination.test(token.href)) &&
           !/^(?:#|\/\/|[a-z][a-z0-9+.-]*:)/i.test(token.href)
         )
-          links.push(token.href);
+          links.push({ href: token.href, type: token.type });
       },
     );
-    for (const link of links) await target(source, link, true);
+    for (const link of links) await target(source, link.href, link.type);
   }
   const metadata = path.join(skill, 'agents/openai.yaml');
   if (lstatSync(metadata, { throwIfNoEntry: false })) {
@@ -186,7 +191,7 @@ async function checkLinks(root: string, dir: string) {
       if (icon !== undefined) {
         if (typeof icon !== 'string' || !icon)
           throw new Error(dir + ': invalid ' + key + ' in agents/openai.yaml');
-        await target('agents/openai.yaml', icon, false);
+        await target('agents/openai.yaml', icon, 'icon');
       }
     }
   }
