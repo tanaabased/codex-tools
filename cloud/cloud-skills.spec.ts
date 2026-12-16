@@ -380,7 +380,7 @@ describe('cloud skills', () => {
     );
   });
 
-  it('accepts directory links without following unlinked documents during package and verify', async () => {
+  it('should accept directory links without following unlinked documents during package and verify', async () => {
     await settings({});
     await file(
       skill + '/SKILL.md',

@@ -287,7 +287,8 @@ file sizes and SHA-256 hashes against the inventories without rerunning value fu
 | `runtime-files.json`  | Bundled commands and their resources.            |
 | `rendered-files.json` | Each file listed in `render`, after replacement. |
 
-Link to concrete files inside the skill, including from linked Markdown. Links and bundled command
+Within each packaged skill, Markdown links can target files or directories; images and icons
+require files. Links and bundled command
 resources support `.c`, `.css`, `.csv`, `.h`, `.htm`, `.html`, `.js`, `.json`, `.md`, `.mjs`, `.py`,
 `.rst`, `.sh`, `.svg`, `.tsv`, `.txt` and `.xml`. Extensions are case-insensitive.
 
