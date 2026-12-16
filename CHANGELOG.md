@@ -1,5 +1,7 @@
 ## {{ UNRELEASED_VERSION }} - [{{ UNRELEASED_DATE }}]({{ UNRELEASED_LINK }})
 
+## v1.2.1 - [December 16, 2026](https://github.com/tanaabased/codex-tools/releases/tag/v1.2.1)
+
 - Updated `cloud package` and `cloud verify` to accept Markdown links to directories within the same skill. Images and icons still require files. [#53](https://github.com/tanaabased/codex-tools/issues/53) [#54](https://github.com/tanaabased/codex-tools/pull/54)
 
 ## v1.2.0 - [December 15, 2026](https://github.com/tanaabased/codex-tools/releases/tag/v1.2.0)
