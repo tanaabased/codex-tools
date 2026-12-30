@@ -9,6 +9,7 @@ import { asError, hasErrorCode } from '../utils/errors.ts';
 import type { CodexToolsOptions } from '../codex/options.ts';
 import { InstallPaths } from './install-paths.ts';
 import { selection } from '../cache/selection.ts';
+import isPortableSchema from '../utils/is-portable-schema.ts';
 import parseToml from '../utils/parse-toml.ts';
 
 export type UnknownRecord = Record<string, unknown>;
@@ -188,11 +189,7 @@ export async function validateSource(
       const candidate = await snapshot(path.join(root, 'plugin.json'));
       if (candidate) {
         const data = JSON.parse(candidate.text) as unknown;
-        if (
-          object(data) &&
-          typeof data.$schema === 'string' &&
-          data.$schema.startsWith('https://agent-plugins.org/schemas/')
-        ) {
+        if (object(data) && isPortableSchema(data.$schema)) {
           file = path.join(root, 'plugin.json');
           original = candidate;
           portableManifest = true;
