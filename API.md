@@ -146,7 +146,7 @@ const cache = await inspectInstallation('/path/to/cache', { name: 'my-plugin', v
 if (!cache.compatible) console.error(cache.issue);
 ```
 
-**Source:** [`cache/context.ts:144`](https://github.com/tanaabased/codex-tools/blob/main/cache/context.ts#L144)
+**Source:** [`cache/context.ts:151`](https://github.com/tanaabased/codex-tools/blob/main/cache/context.ts#L151)
 
 ### `inspectTrees`
 
@@ -274,7 +274,7 @@ const { cachePath, resolutionIssue } = await resolveContext({
 console.log(cachePath ?? resolutionIssue ?? 'No matching cache found.');
 ```
 
-**Source:** [`cache/context.ts:217`](https://github.com/tanaabased/codex-tools/blob/main/cache/context.ts#L217)
+**Source:** [`cache/context.ts:224`](https://github.com/tanaabased/codex-tools/blob/main/cache/context.ts#L224)
 
 ### `runCLI`
 
@@ -403,7 +403,7 @@ interface CacheConfiguration {
 }
 ```
 
-**Source:** [`cache/context.ts:20`](https://github.com/tanaabased/codex-tools/blob/main/cache/context.ts#L20)
+**Source:** [`cache/context.ts:21`](https://github.com/tanaabased/codex-tools/blob/main/cache/context.ts#L21)
 
 ### `CacheOperationResult`
 
@@ -525,7 +525,7 @@ interface InstallationCandidate extends Omit<
 }
 ```
 
-**Source:** [`cache/context.ts:43`](https://github.com/tanaabased/codex-tools/blob/main/cache/context.ts#L43)
+**Source:** [`cache/context.ts:44`](https://github.com/tanaabased/codex-tools/blob/main/cache/context.ts#L44)
 
 ### `InstallationInspection`
 
@@ -546,7 +546,7 @@ interface InstallationInspection {
 }
 ```
 
-**Source:** [`cache/context.ts:29`](https://github.com/tanaabased/codex-tools/blob/main/cache/context.ts#L29)
+**Source:** [`cache/context.ts:30`](https://github.com/tanaabased/codex-tools/blob/main/cache/context.ts#L30)
 
 ### `InstallationResult`
 
@@ -702,7 +702,7 @@ interface PluginIdentity {
 }
 ```
 
-**Source:** [`cache/context.ts:13`](https://github.com/tanaabased/codex-tools/blob/main/cache/context.ts#L13)
+**Source:** [`cache/context.ts:14`](https://github.com/tanaabased/codex-tools/blob/main/cache/context.ts#L14)
 
 ### `ResolvedContext`
 
@@ -722,7 +722,7 @@ interface ResolvedContext {
 }
 ```
 
-**Source:** [`cache/context.ts:52`](https://github.com/tanaabased/codex-tools/blob/main/cache/context.ts#L52)
+**Source:** [`cache/context.ts:53`](https://github.com/tanaabased/codex-tools/blob/main/cache/context.ts#L53)
 
 ### `SourceFailure`
 

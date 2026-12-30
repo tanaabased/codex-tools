@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import type { AbsentCheck, CodexToolsOptions, MissingTarget } from '../codex/options.ts';
 import { asError, hasErrorCode } from '../utils/errors.ts';
+import isPortableSchema from '../utils/is-portable-schema.ts';
 import parseToml from '../utils/parse-toml.ts';
 import { selection } from './selection.ts';
 
@@ -76,6 +77,12 @@ async function json(file: string, optional = false): Promise<unknown> {
     if (optional && hasErrorCode(error, 'ENOENT')) return undefined;
     throw error;
   }
+}
+
+async function readManifest(root: string): Promise<unknown> {
+  const candidate = await json(path.join(root, 'plugin.json'), true);
+  if (object(candidate) && isPortableSchema(candidate.$schema)) return candidate;
+  return json(path.join(root, '.codex-plugin/plugin.json'));
 }
 
 async function directories(root: string): Promise<string[]> {
@@ -168,7 +175,7 @@ export async function inspectInstallation(
   }
   let manifest: unknown;
   try {
-    manifest = await json(path.join(cachePath, '.codex-plugin/plugin.json'));
+    manifest = await readManifest(cachePath);
   } catch (error) {
     if (hasErrorCode(error, 'ENOENT')) {
       return { ...result, issue: 'cached plugin manifest is missing' };
@@ -220,7 +227,7 @@ export async function resolveContext(options: CodexToolsOptions = {}): Promise<R
   let declaredValue: unknown = {};
   try {
     repoRoot = await realpath(repoRoot);
-    const pluginValue = await json(path.join(repoRoot, '.codex-plugin/plugin.json'));
+    const pluginValue = await readManifest(repoRoot);
     if (
       !object(pluginValue) ||
       !segment(pluginValue.name) ||

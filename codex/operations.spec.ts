@@ -97,6 +97,41 @@ describe('codex/operations', () => {
     });
   }
 
+  const portable = {
+    ...manifest,
+    $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
+  };
+
+  it('should sync and rediscover a root-only portable plugin', async () => {
+    await rm(path.join(repoRoot, '.codex-plugin/plugin.json'));
+    await writeJson(path.join(repoRoot, 'plugin.json'), portable);
+    const selected = { ...options, managedPaths: null };
+    const synced = await runOperation('sync', {
+      ...selected,
+      cachePathOverride: cachePath,
+      missingTarget: 'create',
+    });
+    assert.equal(synced.ok, true);
+    assert.equal(synced.inspection.compatible, true);
+    const checked = await runOperation('check', selected);
+    assert.equal(checked.cachePath, cachePath);
+    assert.equal(checked.status, 'current');
+  });
+
+  it('should prefer only portable root manifests in source and cache', async () => {
+    await install();
+    for (const target of [repoRoot, cachePath]) {
+      await writeJson(path.join(target, 'plugin.json'), { ...portable, version: '2.0.0' });
+    }
+    const context = await resolveContext(options);
+    assert.equal(context.identity.version, '2.0.0');
+    assert.equal(context.inspection.version, '2.0.0');
+    for (const target of [repoRoot, cachePath]) {
+      await writeJson(path.join(target, 'plugin.json'), { name: 'unrelated' });
+    }
+    assert.equal((await resolveContext(options)).inspection.installed, true);
+  });
+
   it('should discover an exact manifest version without assuming the directory name', async () => {
     await install();
     const context = await resolveContext(options);
